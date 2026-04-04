@@ -1,0 +1,6 @@
+scrapy==2.11.2
+scrapy-playwright==0.0.33
+playwright==1.43.0
+pymongo==4.7.2
+python-dotenv==1.0.1
+APScheduler==3.10.4
