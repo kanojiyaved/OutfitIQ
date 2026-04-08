@@ -1,19 +1,15 @@
-"""
-redis_client.py — Async Redis cache using aioredis
-"""
-
 import os
 from typing import Optional
-import aioredis
+import redis.asyncio as redis
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
-_redis: Optional[aioredis.Redis] = None
+_redis: Optional[redis.Redis] = None
 
 
-async def get_redis() -> aioredis.Redis:
+async def get_redis() -> redis.Redis:
     global _redis
     if _redis is None:
-        _redis = await aioredis.from_url(REDIS_URL, decode_responses=True)
+        _redis = redis.from_url(REDIS_URL, decode_responses=True)
     return _redis
 
 
