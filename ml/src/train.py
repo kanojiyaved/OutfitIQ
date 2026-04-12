@@ -1,45 +1,39 @@
-"""
-train.py — Train the content-based recommendation model.
-
-Pipeline:
-  1. Load product data from MongoDB
-  2. Build TF-IDF matrix on style tags + name tokens
-  3. Compute product embeddings
-  4. Save model + embeddings to disk
-
-Run:
-    python ml/src/train.py
-"""
-
 import os
 import pickle
 import json
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import normalize
-from pymongo import MongoClient
+from sqlmodel import SQLModel, Field, create_engine, Session, select, Column
+from sqlalchemy.dialects.postgresql import JSONB
+from pgvector.sqlalchemy import Vector
 from datetime import datetime
+from typing import List, Optional
 
+# Minimal Product model for training
+class Product(SQLModel, table=True):
+    id: Optional[str] = Field(default=None, primary_key=True)
+    name: str
+    brand: str
+    category: str
+    style_tags: List[str] = Field(sa_column=Column(JSONB))
+    occasions: List[str] = Field(sa_column=Column(JSONB))
+    colors: List[str] = Field(sa_column=Column(JSONB))
+    embedding: Optional[List[float]] = Field(sa_column=Column(Vector(5000)))
 
-MONGO_URI  = os.getenv("MONGO_URI", "mongodb://localhost:27017")
-DB_NAME    = "smart_outfit"
-COLLECTION = "products"
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/outfitiq")
 MODEL_DIR  = "ml/models"
 os.makedirs(MODEL_DIR, exist_ok=True)
 
+engine = create_engine(DATABASE_URL)
 
 def load_products() -> list:
-    """Load all products from MongoDB."""
-    client = MongoClient(MONGO_URI)
-    db     = client[DB_NAME]
-    products = list(db[COLLECTION].find({}, {
-        "_id": 1, "name": 1, "brand": 1, "category": 1,
-        "style_tags": 1, "occasions": 1, "colors": 1,
-    }))
-    client.close()
-    print(f"Loaded {len(products)} products from DB")
-    return products
-
+    """Load all products from PostgreSQL."""
+    with Session(engine) as session:
+        statement = select(Product)
+        products = session.exec(statement).all()
+        print(f"Loaded {len(products)} products from PostgreSQL")
+        return [p.dict() for p in products]
 
 def build_document(product: dict) -> str:
     """Concatenate product features into a single text document."""
@@ -52,9 +46,9 @@ def build_document(product: dict) -> str:
     parts.extend(product.get("colors", []))
     return " ".join(p.lower() for p in parts if p)
 
-
 def train_tfidf(documents: list[str]) -> TfidfVectorizer:
     """Fit TF-IDF vectorizer."""
+    from sklearn.feature_extraction.text import TfidfVectorizer
     tfidf = TfidfVectorizer(
         ngram_range=(1, 2),
         max_features=5000,
@@ -64,14 +58,12 @@ def train_tfidf(documents: list[str]) -> TfidfVectorizer:
     tfidf.fit(documents)
     return tfidf
 
-
 def compute_embeddings(
     tfidf: TfidfVectorizer, documents: list[str]
 ) -> np.ndarray:
     """Transform documents to normalized embedding matrix."""
     matrix = tfidf.transform(documents).toarray()
     return normalize(matrix)
-
 
 def save_artifacts(
     tfidf: TfidfVectorizer,
@@ -94,30 +86,18 @@ def save_artifacts(
     print(f"Saved embeds → {emb_path} ({embeddings.shape})")
     print(f"Saved IDs    → {ids_path}")
 
-
 def write_embeddings_to_db(
     product_ids: list,
     embeddings: np.ndarray,
 ) -> None:
-    """Store each product's embedding back into MongoDB for fast serving."""
-    client = MongoClient(MONGO_URI)
-    db     = client[DB_NAME]
-    col    = db[COLLECTION]
-
-    bulk = []
-    for pid, emb in zip(product_ids, embeddings):
-        bulk.append({
-            "filter": {"_id": pid},
-            "update": {"$set": {"embedding": emb.tolist()}},
-        })
-
-    # Batch upsert
-    for op in bulk:
-        col.update_one(op["filter"], op["update"])
-
-    client.close()
-    print(f"Written {len(bulk)} embeddings to MongoDB")
-
+    """Store each product's embedding back into PostgreSQL."""
+    with Session(engine) as session:
+        for pid, emb in zip(product_ids, embeddings):
+            product = session.get(Product, pid)
+            if product:
+                product.embedding = emb.tolist()
+        session.commit()
+    print(f"Written {len(product_ids)} embeddings to PostgreSQL")
 
 def main():
     print(f"\n{'='*50}")
@@ -126,11 +106,11 @@ def main():
 
     products = load_products()
     if not products:
-        print("No products found. Run the scraper first.")
+        print("No products found in PostgreSQL. Run the scraper first.")
         return
 
     documents   = [build_document(p) for p in products]
-    product_ids = [str(p["_id"]) for p in products]
+    product_ids = [p["id"] for p in products]
 
     print("Fitting TF-IDF...")
     tfidf = train_tfidf(documents)
@@ -144,7 +124,6 @@ def main():
     write_embeddings_to_db(product_ids, embeddings)
 
     print("\nTraining complete.")
-
 
 if __name__ == "__main__":
     main()

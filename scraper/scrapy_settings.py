@@ -1,6 +1,12 @@
-# scrapy_settings.py — Scrapy project settings
+import sys
+import asyncio
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
 
 BOT_NAME = "smart_outfit_scraper"
+
+TWISTED_REACTOR = "twisted.internet.asyncioreactor.AsyncioSelectorReactor"
 
 SPIDER_MODULES = ["spiders"]
 NEWSPIDER_MODULE = "spiders"
@@ -37,10 +43,10 @@ HTTPCACHE_ENABLED = False   # enable during dev: True
 HTTPCACHE_EXPIRATION_SECS = 86400
 HTTPCACHE_DIR = ".scrapy_cache"
 
-# Pipelines: CleanerPipeline runs first, then MongoWriterPipeline
+# Pipelines: CleanerPipeline runs first, then PostgresWriterPipeline
 ITEM_PIPELINES = {
-    "pipelines.mongo_writer.CleanerPipeline":    200,
-    "pipelines.mongo_writer.MongoWriterPipeline": 300,
+    "pipelines.cleaner.CleanerPipeline":         200,
+    "pipelines.postgres_writer.PostgresWriterPipeline": 300,
 }
 
 # Playwright settings

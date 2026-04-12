@@ -25,10 +25,10 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - MONGO_URI=mongodb://mongo:27017
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@postgres:5432/outfitiq
       - REDIS_URL=redis://redis:6379
     depends_on:
-      - mongo
+      - postgres
       - redis
     volumes:
       - ./backend:/app
@@ -40,22 +40,24 @@ services:
       context: ./scraper
       dockerfile: Dockerfile
     environment:
-      - MONGO_URI=mongodb://mongo:27017
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/outfitiq
     depends_on:
-      - mongo
+      - postgres
     volumes:
       - ./scraper:/app
       - ./scraper/data:/app/data
 
-  # ── MongoDB ───────────────────────────────────────────────────────
-  mongo:
-    image: mongo:7
+  # ── PostgreSQL ────────────────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
     ports:
-      - "27017:27017"
+      - "5432:5432"
     volumes:
-      - mongo_data:/data/db
+      - postgres_data:/var/lib/postgresql/data
     environment:
-      - MONGO_INITDB_DATABASE=smart_outfit
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=outfitiq
 
   # ── Redis ─────────────────────────────────────────────────────────
   redis:
@@ -77,5 +79,5 @@ services:
       - backend
 
 volumes:
-  mongo_data:
+  postgres_data:
   redis_data:
